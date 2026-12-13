@@ -42,7 +42,7 @@ Scoped intentionally to keep tool context small: **read operations** plus **full
 | `list_inbounds` | read | List all inbounds |
 | `get_inbound` | read | Get one inbound by ID |
 | `create_inbound` | write | Create an inbound |
-| `update_inbound` | write | Replace an inbound's config |
+| `update_inbound` | write | Change an inbound's config |
 | `delete_inbound` | write | Delete an inbound |
 | `list_clients` | read | List all clients across inbounds |
 | `get_client` | read | Get one client by email |

@@ -90,13 +90,20 @@ first and read the email off a client record.
 | Tool | Required fields | Optional fields | Notes |
 |---|---|---|---|
 | `create_inbound` | none strictly required by the tool schema, but the panel needs at least `port` and `protocol` to succeed | `remark`, `port`, `protocol`, `settings`, `streamSettings`, `sniffing`, `listen`, `enable`, `expiryTime` | See "Inbound config format" below |
-| `update_inbound` | `id` (integer) | same optional fields as `create_inbound` | **Replaces** the inbound config — see warning below |
+| `update_inbound` | `id` (integer) | same optional fields as `create_inbound` | Changes only the fields you pass — see below |
 | `delete_inbound` | `id` (integer) | — | Irreversible. Also deletes every client on that inbound. |
 
-**Before calling `update_inbound`**, call `get_inbound(id)` first and merge
-your changes into the full returned object. `update_inbound` does not patch
-— fields you omit are not preserved from panel's perspective the way you
-might expect from a REST PATCH; always resend the complete config.
+**`update_inbound` changes only the fields you pass**; the server reads the
+stored inbound and merges your changes into it. The exception is inside
+`settings` / `streamSettings` / `sniffing`: each is replaced as a whole, so to
+edit one, take the complete object from `get_inbound`, change it, and send all
+of it. Current panels ignore `enable` on update.
+
+`create_inbound` and `update_inbound` also accept `total` (traffic cap in
+**bytes**, `0` = unlimited), `trafficReset` (`never` | `hourly` | `daily` |
+`weekly` | `monthly`), `trafficResetDay` (1-31), `excludeFromSub` and
+`disableFlow`. Pass `enable: true` when creating, or the inbound starts
+disabled.
 
 **Inbound config format** (`settings` / `streamSettings` / `sniffing`):
 each accepts either a plain object or a JSON-encoded string — the panel
@@ -152,7 +159,8 @@ converts to the panel's byte representation internally. `0` means
 unlimited. `expiryTime` is a **Unix millisecond timestamp** (`0` = never
 expires). `update_client` also accepts `expiryDays` as a convenience — pass
 e.g. `expiryDays: 30` to set expiry to 30 days from now instead of computing
-a timestamp yourself; don't pass both `expiryTime` and `expiryDays`.
+a timestamp yourself. It must be at least 1 (use `expiryTime: 0` to remove the
+expiry), and passing both `expiryTime` and `expiryDays` is an error.
 
 **`update_client`'s `clientId`** is the client's UUID (VLESS/VMess) or its
 password (Trojan/Shadowsocks) — not its email. Get it from `get_client`'s

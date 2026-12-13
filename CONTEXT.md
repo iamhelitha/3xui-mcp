@@ -31,12 +31,16 @@ than dumping everything into the existing two files.
 
 ## Design choices worth knowing
 
-- **`create_client`/`update_client` use the library's `addClientWithCredentials`/
-  `updateClientWithCredentials` helpers**, not the raw `addClient`/`updateClient`.
-  Those helpers auto-generate protocol-appropriate credentials (UUID, Reality
-  keys, etc.) and accept `totalGB` in GB / `expiryDays` in days, converting to
+- **`create_client` uses the library's `addClientWithCredentials` helper**, not
+  the raw `addClient`. That helper auto-generates protocol-appropriate credentials (UUID, Reality
+  keys, etc.) and accepts `totalGB` in GB / `expiryDays` in days, converting to
   the panel's byte/timestamp units internally — much better UX for an LLM
   caller than hand-computing bytes or Unix ms timestamps.
+- **`update_client` and `update_inbound` live in `src/updates.ts`.** Both read
+  the stored record, apply the changes and send the whole thing back.
+  `updateClientWithCredentials` is not used because it never sends
+  `expiryTime` (seen in 3.2.0 and 3.2.1), and the panel's inbound update resets
+  any field left out of the request.
 - **`list_online_clients` calls `getOnlines()`, not `getOnlineClients()`.**
   The legacy `getOnlineClients()` (`/panel/api/inbounds/onlines`) 404s on
   modern (v3.x) panels — confirmed against both a fresh Docker
