@@ -10,7 +10,8 @@ inbounds and clients as tools, plus opt-in generic API access, built on
 [`3xui-api-client`](https://www.npmjs.com/package/3xui-api-client).
 
 `THREEXUI_TOOLSETS` picks the tool groups: `inbounds` and `clients` (the
-default), `server`, `xray`, `nodes`, `hosts`, `panel`, `api`, or `all`. For anything without a dedicated tool (nodes,
+default), `server`, `xray`, `nodes`, `hosts`, `panel`, `routing`, `devices`,
+`transfer`, `api`, or `all`. For anything without a dedicated tool (nodes,
 settings, Xray config, ...), ask the user to add `api` to it.
 
 ## Running the server
@@ -54,7 +55,7 @@ passed as tool arguments — the tools never take credentials):
 | `THREEXUI_BASE_URL` | always | Panel URL including protocol and port, e.g. `https://host:2053` or `https://host:2053/customBasePath`. Do **not** include a trailing `/panel`. |
 | `THREEXUI_USERNAME` + `THREEXUI_PASSWORD` | for cookie auth | Admin login credentials. Use this OR the token below, not both. |
 | `THREEXUI_API_TOKEN` | for token auth | Bearer API token. Skips username/password entirely. |
-| `THREEXUI_TOOLSETS` | optional | Comma-separated: `inbounds`, `clients`, `server`, `xray`, `nodes`, `hosts`, `panel`, `api`, or `all`. Default `inbounds,clients`. |
+| `THREEXUI_TOOLSETS` | optional | Comma-separated: `inbounds`, `clients`, `server`, `xray`, `nodes`, `hosts`, `panel`, `routing`, `devices`, `transfer`, `api`, or `all`. Default `inbounds,clients`. |
 | `THREEXUI_PANEL_TYPE` | optional | `auto` (default) \| `modern` \| `legacy`. Leave as `auto` unless login detection is failing. |
 
 If neither auth mode is fully set, every tool call fails immediately with
@@ -231,6 +232,24 @@ one of `email`, `subId` or `tgId`.
   you pass.
 - Confirm with the user before changing the panel port, path or certificate, or
   disabling or deleting an API token: any of these can lock them out.
+
+### Routing, device and transfer tools (off by default)
+
+`routing`: `search_geodata`, `validate_geodata`, `test_route`,
+`get_balancer_status`, `set_balancer_override`, the
+`*_outbound_subscription(s)` tools, the `*_sub_balancer(s)` tools,
+`get_reality_watch`, `set_reality_watch`, `switch_reality_target`,
+`check_reality_targets`, `get_certificate_hash`.
+
+`devices`: `manage_client_devices`, `manage_wireguard_devices`,
+`set_client_external_links`.
+
+`transfer`: `export_clients`, `import_clients`, `import_inbound`,
+`get_all_inbound_links`, `download_database_backup`, `update_panel`.
+
+- Exports and backups go to a file with an absolute path. Do not read that file
+  back into the conversation.
+- `set_client_external_links` replaces the whole list.
 
 ### Generic API tools (`api` group, off by default)
 
