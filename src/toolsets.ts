@@ -4,10 +4,14 @@ import { registerClientTools } from './tools/clients.js';
 import { registerApiTools } from './tools/api.js';
 import { registerInboundOpsTools } from './tools/inbound-ops.js';
 import { registerClientOpsTools } from './tools/client-ops.js';
+import { registerServerTools } from './tools/server.js';
+import { registerXrayTools } from './tools/xray.js';
 
 const toolsets = {
     inbounds: [registerInboundTools, registerInboundOpsTools],
     clients: [registerClientTools, registerClientOpsTools],
+    server: [registerServerTools],
+    xray: [registerXrayTools],
     api: [registerApiTools]
 } satisfies Record<string, Array<(server: McpServer) => void>>;
 
