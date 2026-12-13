@@ -98,6 +98,22 @@ The `xray` group is off by default:
 | `test_outbounds` | write | Probe outbounds for delay and status |
 | `manage_vpn_outbound` | write | WARP, NordVPN and PIA |
 
+The `nodes`, `hosts` and `panel` groups are off by default:
+
+| Tool | Type | Description |
+|---|---|---|
+| `list_nodes`, `get_node` | read | Remote nodes and their health |
+| `save_node`, `delete_node`, `set_node_enabled` | write | Manage nodes |
+| `probe_node` | write | Check a saved node, or connection details before saving |
+| `manage_node` | write | Restart Xray or the panel on a node, or update it |
+| `list_hosts` | read | Host groups used by subscription links |
+| `save_host_group`, `set_host_groups_enabled`, `delete_host_groups`, `reorder_host_groups` | write | Manage host groups |
+| `get_settings` | read | Panel settings, secrets blanked |
+| `update_settings` | write | Change only the settings you pass |
+| `restart_panel` | write | Restart the panel |
+| `test_notifier`, `backup_to_telegram` | write | Send a test message or a database backup |
+| `manage_api_tokens` | write | List, enable, disable or delete API tokens |
+
 `list_inbounds` and `list_clients` leave out credentials and keys. `get_inbound` and `get_client` return them.
 
 ## Configuration
@@ -120,7 +136,7 @@ THREEXUI_API_TOKEN=your-token
 # Optional, default "auto"
 THREEXUI_PANEL_TYPE=auto   # auto | modern | legacy
 
-# Optional, default "inbounds,clients". Groups: inbounds, clients, server, xray, api, or "all"
+# Optional, default "inbounds,clients". Groups: inbounds, clients, server, xray, nodes, hosts, panel, api, or "all"
 THREEXUI_TOOLSETS=inbounds,clients
 ```
 

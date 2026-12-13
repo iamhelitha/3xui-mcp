@@ -42,6 +42,9 @@ function answer(req) {
     if (req.method === 'POST' && url.pathname === '/panel/api/xray/') {
         return { success: true, obj: JSON.stringify({ xraySetting: { outbounds: [{ tag: 'direct' }] }, outboundTestUrl: 'https://test.example' }) };
     }
+    if (req.method === 'POST' && url.pathname === '/panel/api/setting/all') {
+        return { success: true, obj: { pageSize: 25, webPort: 2053 } };
+    }
     if (req.method !== 'GET') return { success: true };
     switch (url.pathname) {
         case '/panel/api/inbounds/list': return { success: true, obj: [inbound] };
@@ -52,6 +55,9 @@ function answer(req) {
         case '/panel/api/clients/get/alice': return { success: true, obj: { client: record, inboundIds: [3] } };
         case '/panel/api/server/status': return { success: true, obj: { cpu: 1, xray: { state: 'running' } } };
         case '/panel/api/openapi.json': return spec;
+        case '/panel/api/nodes/get/2': return { success: true, obj: { id: 2, name: 'n1', address: 'a.example', port: 2053 } };
+        case '/panel/api/hosts/get/g1': return { success: true, obj: { groupId: 'g1', remark: 'old', inboundIds: [3], hosts: ['h.example'] } };
+        case '/panel/api/setting/apiTokens': return { success: true, obj: [{ id: 5, name: 't', scope: 'admin' }] };
         case '/panel/api/server/getNewUUID': return { success: true, obj: { uuid: 'new' } };
         default: return { success: false, msg: 'record not found', obj: null };
     }
@@ -122,7 +128,10 @@ test('inbound and client tools are on by default, the API tools are opt-in', asy
     assert.equal(byDefault.length, 28);
     assert.ok(!byDefault.includes('call_api'));
     assert.deepEqual(await toolNames('api'), ['call_api', 'get_openapi_spec']);
-    assert.equal((await toolNames('all')).length, 43);
+    assert.equal((await toolNames('all')).length, 61);
+    assert.equal((await toolNames('nodes')).length, 7);
+    assert.equal((await toolNames('hosts')).length, 5);
+    assert.equal((await toolNames('panel')).length, 6);
     assert.equal((await toolNames('server')).length, 7);
     assert.equal((await toolNames('xray')).length, 6);
     assert.equal((await toolNames(' Clients ,clients')).length, 18);
@@ -361,4 +370,58 @@ test('a restart that drops the connection reports the Xray state', async () => {
     assert.match(JSON.parse(restart.text).msg, /connection dropped.*"running"/);
     const stop = await call('manage_xray', { action: 'stop' });
     assert.ok(stop.error, 'xray still running, so the stop did not happen');
+});
+
+/** The write that carries the change, when a tool reads with POST first. */
+const lastWrite = () => requests.filter((request) => request.method !== 'GET').at(-1);
+
+test('node, host and settings updates keep unmentioned fields', async () => {
+    const cases = [
+        ['save_node', { id: 2, node: { port: 3000 } }, '/nodes/update/2', { id: 2, name: 'n1', address: 'a.example', port: 3000 }],
+        ['save_host_group', { groupId: 'g1', host: { remark: 'new' } }, '/hosts/update/g1',
+            { groupId: 'g1', remark: 'new', inboundIds: [3], hosts: ['h.example'] }],
+        ['update_settings', { changes: { pageSize: 50 } }, '/setting/update', { pageSize: 50, webPort: 2053 }]
+    ];
+    for (const [name, args, route, body] of cases) {
+        const result = await call(name, args);
+        assert.ok(!result.error, `${name}: ${result.text}`);
+        assert.equal(lastWrite().url, `/panel/api${route}`, name);
+        assert.deepEqual(JSON.parse(lastWrite().body), body, name);
+    }
+});
+
+test('node, host and panel actions use the right routes', async () => {
+    const actions = [
+        ['save_node', { node: { name: 'x' } }, '/nodes/add'],
+        ['delete_node', { id: 2 }, '/nodes/del/2'],
+        ['set_node_enabled', { id: 2, enabled: false }, '/nodes/setEnable/2'],
+        ['probe_node', { id: 2 }, '/nodes/probe/2'],
+        ['probe_node', { node: { address: 'a' } }, '/nodes/test'],
+        ['manage_node', { id: 2, action: 'restart_xray' }, '/nodes/restartXray/2'],
+        ['manage_node', { id: 2, action: 'update_panel' }, '/nodes/updatePanel'],
+        ['save_host_group', { host: { remark: 'x', inboundIds: [3] } }, '/hosts/add'],
+        ['set_host_groups_enabled', { groupIds: ['g1'], enabled: true }, '/hosts/bulk/setEnable'],
+        ['delete_host_groups', { groupIds: ['g1'] }, '/hosts/bulk/del'],
+        ['reorder_host_groups', { groupIds: ['g1'] }, '/hosts/reorder'],
+        ['restart_panel', {}, '/setting/restartPanel'],
+        ['test_notifier', { channel: 'telegram' }, '/setting/testTgBot'],
+        ['backup_to_telegram', {}, '/backuptotgbot'],
+        ['manage_api_tokens', { action: 'disable', id: 5 }, '/setting/apiTokens/setEnabled/5'],
+        ['manage_api_tokens', { action: 'delete', id: 5 }, '/setting/apiTokens/delete/5']
+    ];
+    for (const [name, args, route] of actions) {
+        const result = await call(name, args);
+        assert.ok(!result.error, `${name}: ${result.text}`);
+        assert.equal(lastWrite().url, `/panel/api${route}`, name);
+    }
+});
+
+test('unknown settings and missing ids write nothing', async () => {
+    const typo = await call('update_settings', { changes: { pagesize: 50 } });
+    assert.match(typo.text, /Unknown settings: pagesize/);
+    assert.ok(!requests.some((request) => request.url === '/panel/api/setting/update'));
+    for (const [name, args] of [['manage_api_tokens', { action: 'delete' }], ['manage_api_tokens', { action: 'delete', id: 9 }], ['probe_node', {}]]) {
+        const result = await call(name, args);
+        assert.ok(result.error && !result.write, `${name}: ${result.text}`);
+    }
 });
