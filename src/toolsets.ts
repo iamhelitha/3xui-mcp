@@ -2,12 +2,14 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { registerInboundTools } from './tools/inbounds.js';
 import { registerClientTools } from './tools/clients.js';
 import { registerApiTools } from './tools/api.js';
+import { registerInboundOpsTools } from './tools/inbound-ops.js';
+import { registerClientOpsTools } from './tools/client-ops.js';
 
 const toolsets = {
-    inbounds: registerInboundTools,
-    clients: registerClientTools,
-    api: registerApiTools
-} satisfies Record<string, (server: McpServer) => void>;
+    inbounds: [registerInboundTools, registerInboundOpsTools],
+    clients: [registerClientTools, registerClientOpsTools],
+    api: [registerApiTools]
+} satisfies Record<string, Array<(server: McpServer) => void>>;
 
 type Toolset = keyof typeof toolsets;
 
@@ -32,6 +34,8 @@ export function parseToolsets(raw: string | undefined): Toolset[] {
 
 export function registerToolsets(server: McpServer, names: Toolset[]): void {
     for (const name of names) {
-        toolsets[name](server);
+        for (const registerTools of toolsets[name]) {
+            registerTools(server);
+        }
     }
 }

@@ -1,18 +1,8 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { getClient } from '../client.js';
+import { panel } from '../panel.js';
 import { respond } from '../format.js';
 import { describeOpenApi, type OpenApiDoc } from '../openapi.js';
-
-// The library has no public method for an arbitrary route. Its request method
-// is used so that both auth modes, CSRF and session renewal keep working.
-interface RawRequester {
-    _request(method: string, path: string, data?: unknown, headers?: Record<string, string>): Promise<unknown>;
-}
-
-function request(method: string, path: string, data?: unknown, headers?: Record<string, string>): Promise<unknown> {
-    return (getClient() as unknown as RawRequester)._request(method, `/panel/api${path}`, data, headers);
-}
 
 /** Rejects anything that could leave /panel/api or change how the URL is read. */
 export function checkApiPath(path: string): string {
@@ -65,7 +55,7 @@ export function registerApiTools(server: McpServer): void {
                     throw new Error('Pass body or form, not both');
                 }
                 const search = query ? `?${new URLSearchParams(query)}` : '';
-                return request(
+                return panel.send(
                     method.toLowerCase(),
                     `${checkApiPath(path)}${search}`,
                     form ? new URLSearchParams(form).toString() : body,
@@ -88,7 +78,7 @@ export function registerApiTools(server: McpServer): void {
             annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true }
         },
         async ({ prefix }) => respond(
-            () => request('get', '/openapi.json'),
+            () => panel.get('/openapi.json'),
             'This route exists on 3x-ui v3 panels only.',
             (response) => describeOpenApi(response as OpenApiDoc, prefix)
         )

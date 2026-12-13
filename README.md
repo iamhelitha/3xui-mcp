@@ -44,13 +44,29 @@ Tools are grouped so an agent only loads what it needs. Inbound and client tools
 | `create_inbound` | write | Create an inbound |
 | `update_inbound` | write | Change an inbound's config |
 | `delete_inbound` | write | Delete an inbound |
-| `list_clients` | read | List all clients across inbounds |
-| `get_client` | read | Get one client by email |
+| `bulk_delete_inbounds` | write | Delete several inbounds |
+| `set_inbound_enabled` | write | Turn an inbound on or off |
+| `reset_inbound_traffic` | write | Zero the traffic counters of one or all inbounds |
+| `get_inbound_fallbacks` | read | List an inbound's fallback rules |
+| `set_inbound_fallbacks` | write | Replace an inbound's fallback rules |
+| `list_clients` | read | List, search, filter and page clients |
+| `get_client` | read | Get a client by email, subscription ID or Telegram ID |
 | `get_client_traffic` | read | Get a client's traffic usage |
 | `list_online_clients` | read | List currently connected clients |
 | `create_client` | write | Add a client with auto-generated credentials |
 | `update_client` | write | Update a client's limits/expiry/state |
 | `delete_client` | write | Delete a client by email |
+| `bulk_create_clients` | write | Create several clients |
+| `adjust_clients` | write | Renew: add days and GB to clients |
+| `set_clients_enabled` | write | Enable or disable clients |
+| `bulk_delete_clients` | write | Delete listed, depleted or orphaned clients |
+| `reset_client_traffic` | write | Zero client usage counters |
+| `set_client_inbounds` | write | Attach or detach clients from inbounds |
+| `get_client_links` | read | Share and subscription links |
+| `get_client_activity` | read | Last seen, IPs, devices, usage history |
+| `list_client_groups` | read | List client groups |
+| `set_clients_group` | write | Move clients into or out of a group |
+| `manage_client_group` | write | Create, rename, delete or reset a group |
 
 The `api` group is off by default:
 

@@ -42,12 +42,30 @@ export function summarizeInbounds(response: unknown): unknown {
     });
 }
 
-export function summarizeClients(response: unknown): unknown {
-    return mapItems(response, (client) => ({
+function summarizeClient(client: JsonObject): JsonObject {
+    return {
         ...pick(client, [
             'email', 'enable', 'inboundIds', 'group', 'comment', 'flow',
             'totalGB', 'expiryTime', 'limitIp', 'createdAt', 'updatedAt'
         ]),
         ...(client.traffic ? { traffic: pick(client.traffic, ['up', 'down', 'lastOnline']) } : {})
-    }));
+    };
+}
+
+export function summarizeClients(response: unknown): unknown {
+    return mapItems(response, summarizeClient);
+}
+
+/** One page of clients, with the panel's totals. */
+export function summarizeClientPage(response: unknown): unknown {
+    const envelope = asObject(response);
+    const page = asObject(envelope.obj);
+    const items = Array.isArray(page.items) ? page.items : [];
+    return {
+        ...envelope,
+        obj: {
+            ...pick(page, ['total', 'filtered', 'page', 'pageSize']),
+            items: items.map((item) => summarizeClient(asObject(item)))
+        }
+    };
 }

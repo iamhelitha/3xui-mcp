@@ -78,7 +78,7 @@ telling you what to check or call next — read the hint before retrying.
 | `list_inbounds` | — | — | `obj`: one summary per inbound (id, remark, port, protocol, network, security, enable, traffic, client emails). No credentials or keys |
 | `get_inbound` | `id` (integer) | — | `obj`: one full inbound object, same shape as above |
 | `list_clients` | — | — | `obj`: one summary per client (email, enable, inboundIds, group, limits, traffic). No credentials; use `get_client` |
-| `get_client` | `email` (string) | — | `obj.client`: full client record; `obj.inboundIds`, `obj.usedTraffic` |
+| `get_client` | one of `email`, `subId`, `tgId` | — | By email, `obj.client`: full client record; `obj.inboundIds`, `obj.usedTraffic` |
 | `get_client_traffic` | `email` (string) | — | `obj`: `{ up, down, total, expiryTime, enable, ... }` traffic/limit snapshot |
 | `list_online_clients` | — | — | `obj`: array of email strings currently connected |
 
@@ -169,6 +169,33 @@ password (Trojan/Shadowsocks) — not its email. Get it from `get_client`'s
 by `create_client`. `email` is not accepted by `update_client` — clients are
 addressed by `clientId` + `inboundId` for updates, but by `email` for
 `get_client`/`get_client_traffic`/`delete_client`. Don't mix these up.
+
+### Bulk, renewal, group and link tools
+
+These take client `email`s (not UUIDs) and inbound IDs. Quotas are in **GB**.
+
+| Tool | Required fields | Optional fields | Notes |
+|---|---|---|---|
+| `set_inbound_enabled` | `id`, `enabled` | — | The only way to toggle an existing inbound |
+| `reset_inbound_traffic` | `id` or `all` | — | |
+| `bulk_delete_inbounds` | `ids` | — | Irreversible |
+| `get_inbound_fallbacks` / `set_inbound_fallbacks` | `id` (+ `fallbacks`) | — | Set replaces the whole list |
+| `bulk_create_clients` | `clients[]` with `email`, `inboundIds` | `totalGB`, `expiryTime`, `limitIp`, `group`, `comment` | Panel generates credentials |
+| `adjust_clients` | `emails` | `addDays`, `addGB`, `flow`, `limitHwid` | Use for renewals. Unlimited stays unlimited |
+| `set_clients_enabled` | `emails`, `enabled` | — | |
+| `bulk_delete_clients` | one of `emails`, `depleted`, `orphans` | `keepTraffic` | Irreversible |
+| `reset_client_traffic` | `emails` or `all` | — | |
+| `set_client_inbounds` | `emails`, `inboundIds`, `action` | — | `attach` or `detach` |
+| `get_client_links` | `email` or `subId` | — | Links contain credentials |
+| `get_client_activity` | `kind` | `email` | `last_online`, `ips`, `hwids`, `usage` |
+| `list_client_groups` | — | — | |
+| `set_clients_group` | `emails`, `group` | — | Empty `group` removes |
+| `manage_client_group` | `action`, `name` | `newName` | `create`, `rename`, `delete`, `reset_traffic` |
+
+`list_clients` also takes `search`, `filter`, `protocol`, `inbound`, `group`,
+`sort`, `order`, `page`, `pageSize`; with any of them the result is
+`obj: { items, total, filtered, page, pageSize }`. `get_client` takes exactly
+one of `email`, `subId` or `tgId`.
 
 ### Generic API tools (`api` group, off by default)
 
