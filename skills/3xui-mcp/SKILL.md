@@ -6,12 +6,12 @@ description: Use when the user wants to inspect or manage a 3x-ui VPN panel — 
 # 3xui-mcp
 
 MCP server that exposes a [3x-ui](https://github.com/MHSanaei/3x-ui) panel's
-read operations and full inbound/client CRUD as 12 tools, built on
+inbounds and clients as tools, plus opt-in generic API access, built on
 [`3xui-api-client`](https://www.npmjs.com/package/3xui-api-client).
 
-Scope is intentionally limited to **read tools + inbound CRUD + client
-CRUD**. Nodes, groups, custom geo files, backups, Xray config, and panel
-settings are out of scope — there is no tool for them.
+`THREEXUI_TOOLSETS` picks the tool groups: `inbounds` and `clients` (the
+default), `api`, or `all`. For anything without a dedicated tool (nodes,
+settings, Xray config, ...), ask the user to add `api` to it.
 
 ## Running the server
 
@@ -54,6 +54,7 @@ passed as tool arguments — the tools never take credentials):
 | `THREEXUI_BASE_URL` | always | Panel URL including protocol and port, e.g. `https://host:2053` or `https://host:2053/customBasePath`. Do **not** include a trailing `/panel`. |
 | `THREEXUI_USERNAME` + `THREEXUI_PASSWORD` | for cookie auth | Admin login credentials. Use this OR the token below, not both. |
 | `THREEXUI_API_TOKEN` | for token auth | Bearer API token. Skips username/password entirely. |
+| `THREEXUI_TOOLSETS` | optional | Comma-separated: `inbounds`, `clients`, `api`, or `all`. Default `inbounds,clients`. |
 | `THREEXUI_PANEL_TYPE` | optional | `auto` (default) \| `modern` \| `legacy`. Leave as `auto` unless login detection is failing. |
 
 If neither auth mode is fully set, every tool call fails immediately with
@@ -74,9 +75,9 @@ telling you what to check or call next — read the hint before retrying.
 
 | Tool | Required fields | Optional fields | Returns |
 |---|---|---|---|
-| `list_inbounds` | — | — | `obj`: array of inbound objects (id, remark, port, protocol, settings, streamSettings, sniffing, clientStats, traffic totals) |
+| `list_inbounds` | — | — | `obj`: one summary per inbound (id, remark, port, protocol, network, security, enable, traffic, client emails). No credentials or keys |
 | `get_inbound` | `id` (integer) | — | `obj`: one full inbound object, same shape as above |
-| `list_clients` | — | — | `obj`: array of every client across all inbounds (email, uuid/password, limits, traffic, inboundIds) |
+| `list_clients` | — | — | `obj`: one summary per client (email, enable, inboundIds, group, limits, traffic). No credentials; use `get_client` |
 | `get_client` | `email` (string) | — | `obj.client`: full client record; `obj.inboundIds`, `obj.usedTraffic` |
 | `get_client_traffic` | `email` (string) | — | `obj`: `{ up, down, total, expiryTime, enable, ... }` traffic/limit snapshot |
 | `list_online_clients` | — | — | `obj`: array of email strings currently connected |
@@ -168,6 +169,16 @@ password (Trojan/Shadowsocks) — not its email. Get it from `get_client`'s
 by `create_client`. `email` is not accepted by `update_client` — clients are
 addressed by `clientId` + `inboundId` for updates, but by `email` for
 `get_client`/`get_client_traffic`/`delete_client`. Don't mix these up.
+
+### Generic API tools (`api` group, off by default)
+
+| Tool | Required fields | Optional fields | Notes |
+|---|---|---|---|
+| `get_openapi_spec` | — | `prefix` | Without `prefix`, lists all routes; with a route path, returns its operation and schemas |
+| `call_api` | `method`, `path` | `query`, `body`, `form` | `path` is relative to `/panel/api`. Some routes read `form` fields instead of JSON |
+
+`call_api` can change or delete anything. Look the route up first, and confirm
+with the user before a write.
 
 ## Common workflows
 

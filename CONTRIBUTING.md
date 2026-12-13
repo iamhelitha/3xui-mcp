@@ -2,7 +2,7 @@
 
 ## Scope
 
-This server deliberately exposes only **read tools + full inbound CRUD + full client CRUD** — see the README's [Tools](README.md#tools) table for the exact list. It does not cover nodes, groups, custom geo files, backups, Xray config, or panel settings, and PRs adding those are unlikely to be merged without discussion first — the whole point is keeping the tool list small enough that an agent's context isn't dominated by tool schemas. Read [`CONTEXT.md`](CONTEXT.md) before proposing scope changes; it documents why the boundary is where it is and the non-obvious design decisions already made (credential-generating helpers, the `getOnlines()` vs `getOnlineClients()` endpoint choice, the typing workarounds).
+The goal is to cover what the 3x-ui panel itself offers. Every tool costs an agent context, so tools are split into groups in `src/toolsets.ts` and only inbounds and clients load by default. Put a new area in its own group. Read [`CONTEXT.md`](CONTEXT.md) for the design decisions already made.
 
 ## Development setup
 
@@ -17,9 +17,15 @@ npm run build
 
 ## Adding a new tool
 
-Follow the pattern in `src/tools/inbounds.ts` / `src/tools/clients.ts`: one `registerTool` call per tool, a Zod `inputSchema`, `ok()`/`fail()` from `src/format.ts` for consistent response shaping, and `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) set accurately — MCP clients use these to decide whether to prompt for confirmation.
+Follow the pattern in `src/tools/inbounds.ts` / `src/tools/clients.ts`: one `registerTool` call per tool, a Zod `inputSchema`, `respond()` from `src/format.ts` so a panel refusal is reported as an error, and `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) set accurately — MCP clients use these to decide whether to prompt for confirmation.
 
 ## Testing locally
+
+```bash
+npm test
+```
+
+builds the server and runs it against a stand-in panel (`test/panel.test.mjs`). Add a test there for each new tool. To try tools against a real panel:
 
 ```bash
 npm run inspector
@@ -33,9 +39,8 @@ docker run -d -p 2053:2053 ghcr.io/mhsanaei/3x-ui:latest
 
 ## Pull requests
 
-- `npm run build` must pass — this is the required CI check on `main`.
-- Keep changes scoped to what's described above; open an issue first for anything that expands tool coverage.
-- Update `README.md`'s Tools table and `skills/3xui-mcp/SKILL.md` if you add, remove, or change a tool's fields.
+- `npm test` must pass; CI runs it on `main` and on pull requests.
+- Update `README.md`'s tool tables and `skills/3xui-mcp/SKILL.md` if you add, remove, or change a tool's fields.
 
 ## Release process
 

@@ -14,7 +14,7 @@
 
 MCP (Model Context Protocol) server for the [3x-ui](https://github.com/MHSanaei/3x-ui) panel, built on [`3xui-api-client`](https://www.npmjs.com/package/3xui-api-client). Manage inbounds and clients on your VPN panel directly from Claude, Cursor, VS Code, or any MCP-compatible client.
 
-Scoped intentionally to keep tool context small: **read operations** plus **full CRUD for inbounds and clients**. Nodes, groups, geo files, backups, Xray config, and panel settings are out of scope — see [Contributing](#contributing) if you need them.
+Tools are grouped so an agent only loads what it needs. Inbound and client tools are on by default; other groups are turned on with [`THREEXUI_TOOLSETS`](#configuration).
 
 ## Contents
 
@@ -32,7 +32,7 @@ Scoped intentionally to keep tool context small: **read operations** plus **full
 ## Requirements
 
 - Node.js **≥ 18**
-- A reachable 3x-ui panel — any version [`3xui-api-client`](https://github.com/iamhelitha/3xui-api-client) supports: modern (React, v3.x+) and legacy (Vue, v2.x), auto-detected
+- A reachable 3x-ui panel, v3.x or later. The client tools and `get_openapi_spec` use routes that v2.x panels do not have
 - Admin credentials for that panel (username/password or an API token)
 
 ## Tools
@@ -51,6 +51,15 @@ Scoped intentionally to keep tool context small: **read operations** plus **full
 | `create_client` | write | Add a client with auto-generated credentials |
 | `update_client` | write | Update a client's limits/expiry/state |
 | `delete_client` | write | Delete a client by email |
+
+The `api` group is off by default:
+
+| Tool | Type | Description |
+|---|---|---|
+| `get_openapi_spec` | read | List the panel's API routes, or describe one |
+| `call_api` | write | Call any route under `/panel/api` |
+
+`list_inbounds` and `list_clients` leave out credentials and keys. `get_inbound` and `get_client` return them.
 
 ## Configuration
 
@@ -71,6 +80,9 @@ THREEXUI_API_TOKEN=your-token
 
 # Optional, default "auto"
 THREEXUI_PANEL_TYPE=auto   # auto | modern | legacy
+
+# Optional, default "inbounds,clients". Groups: inbounds, clients, api, or "all"
+THREEXUI_TOOLSETS=inbounds,clients
 ```
 
 Do **not** include a trailing `/panel` — the underlying client appends panel paths itself.
@@ -175,6 +187,7 @@ The agent maps these to the tool calls above — see [Agent skill](#agent-skill)
 
 - **Your panel credentials grant full admin access.** `THREEXUI_USERNAME`/`THREEXUI_PASSWORD` (or `THREEXUI_API_TOKEN`) are only as safe as the MCP client config file they live in (e.g. `claude_desktop_config.json`) — protect that file with normal OS file permissions, and never commit it. Prefer an API token over username/password where your panel supports it: tokens can be scoped and revoked without invalidating a session. See [`3xui-api-client`'s Session Security notes](https://github.com/iamhelitha/3xui-api-client#session-security) for how the underlying session cookie is handled.
 - **`create_client`'s generated credentials are shown once.** The UUID/password/keys returned in that tool's response are not retrievable in plaintext afterward — if you're driving this via an agent, make sure it actually surfaces them to you rather than just reporting success.
+- **`call_api` can do anything your credentials can**, including changing panel settings and deleting data. It is only there if you turn on the `api` group.
 - **Write tools are irreversible.** `delete_inbound` and `delete_client` have no confirmation step built into the tool itself — that's the calling agent's responsibility (see [`SKILL.md`](skills/3xui-mcp/SKILL.md)'s guidance on this). If you're driving the server directly (not through an agent), double-check IDs/emails before calling them.
 
 ## Troubleshooting

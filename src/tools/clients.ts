@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { getClient } from '../client.js';
-import { ok, fail } from '../format.js';
+import { respond } from '../format.js';
 import { updateClient } from '../updates.js';
+import { summarizeClients } from '../summaries.js';
 
 const protocolEnum = z.enum([
     'vless', 'vmess', 'trojan', 'shadowsocks', 'shadowsocks2022',
@@ -14,17 +15,11 @@ export function registerClientTools(server: McpServer): void {
         'list_clients',
         {
             title: 'List all clients',
-            description: 'List every client across all inbounds on the panel, with their email, protocol, enabled state, and traffic limits.',
+            description: 'List every client on the panel with email, inbound IDs, enabled state, limits and traffic. Credentials are left out; use get_client for them.',
             inputSchema: {},
             annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true }
         },
-        async () => {
-            try {
-                return ok(await getClient().getClients());
-            } catch (error) {
-                return fail(error);
-            }
-        }
+        async () => respond(() => getClient().getClients(), undefined, summarizeClients)
     );
 
     server.registerTool(
@@ -37,13 +32,10 @@ export function registerClientTools(server: McpServer): void {
             },
             annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true }
         },
-        async ({ email }) => {
-            try {
-                return ok(await getClient().getClient(email));
-            } catch (error) {
-                return fail(error, `Confirm the exact email with list_clients; "${email}" may not exist.`);
-            }
-        }
+        async ({ email }) => respond(
+            () => getClient().getClient(email),
+            `Confirm the exact email with list_clients; "${email}" may not exist.`
+        )
     );
 
     server.registerTool(
@@ -56,13 +48,10 @@ export function registerClientTools(server: McpServer): void {
             },
             annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true }
         },
-        async ({ email }) => {
-            try {
-                return ok(await getClient().getClientTraffic(email));
-            } catch (error) {
-                return fail(error, `Confirm the exact email with list_clients; "${email}" may not exist.`);
-            }
-        }
+        async ({ email }) => respond(
+            () => getClient().getClientTraffic(email),
+            `Confirm the exact email with list_clients; "${email}" may not exist.`
+        )
     );
 
     server.registerTool(
@@ -73,16 +62,10 @@ export function registerClientTools(server: McpServer): void {
             inputSchema: {},
             annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true }
         },
-        async () => {
-            try {
-                // getOnlineClients() hits the legacy /panel/api/inbounds/onlines route,
-                // which 404s on current (modern, v3.x) panels — getOnlines() hits the
-                // modern /panel/api/clients/onlines route and works on both.
-                return ok(await getClient().getOnlines());
-            } catch (error) {
-                return fail(error);
-            }
-        }
+        // getOnlineClients() hits the legacy /panel/api/inbounds/onlines route,
+        // which 404s on current (v3.x) panels. getOnlines() hits
+        // /panel/api/clients/onlines.
+        async () => respond(() => getClient().getOnlines())
     );
 
     server.registerTool(
@@ -100,18 +83,10 @@ export function registerClientTools(server: McpServer): void {
             },
             annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
         },
-        async ({ inboundId, protocol, email, totalGB, expiryTime, limitIp }) => {
-            try {
-                return ok(await getClient().addClientWithCredentials(inboundId, protocol, {
-                    email,
-                    totalGB,
-                    expiryTime,
-                    limitIp
-                }));
-            } catch (error) {
-                return fail(error, `Confirm inboundId ${inboundId} exists and its protocol matches "${protocol}".`);
-            }
-        }
+        async ({ inboundId, protocol, email, totalGB, expiryTime, limitIp }) => respond(
+            () => getClient().addClientWithCredentials(inboundId, protocol, { email, totalGB, expiryTime, limitIp }),
+            `Confirm inboundId ${inboundId} exists and its protocol matches "${protocol}".`
+        )
     );
 
     server.registerTool(
@@ -130,18 +105,10 @@ export function registerClientTools(server: McpServer): void {
             },
             annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
         },
-        async ({ clientId, inboundId, ...changes }) => {
-            const hint = `Confirm clientId and inboundId ${inboundId} with get_inbound(${inboundId}).`;
-            try {
-                const result = await updateClient(getClient(), clientId, inboundId, changes);
-                if (result.success === false) {
-                    return fail(new Error((result as { msg?: string }).msg || 'Update failed'), hint);
-                }
-                return ok(result);
-            } catch (error) {
-                return fail(error, hint);
-            }
-        }
+        async ({ clientId, inboundId, ...changes }) => respond(
+            () => updateClient(getClient(), clientId, inboundId, changes),
+            `Confirm clientId and inboundId ${inboundId} with get_inbound(${inboundId}).`
+        )
     );
 
     server.registerTool(
@@ -154,12 +121,9 @@ export function registerClientTools(server: McpServer): void {
             },
             annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
         },
-        async ({ email }) => {
-            try {
-                return ok(await getClient().deleteModernClient(email));
-            } catch (error) {
-                return fail(error, `Confirm the exact email with list_clients; "${email}" may not exist.`);
-            }
-        }
+        async ({ email }) => respond(
+            () => getClient().deleteModernClient(email),
+            `Confirm the exact email with list_clients; "${email}" may not exist.`
+        )
     );
 }
