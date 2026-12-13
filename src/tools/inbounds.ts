@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { InboundConfig } from '3xui-api-client';
 import { getClient } from '../client.js';
 import { ok, fail } from '../format.js';
+import { updateInbound } from '../updates.js';
 
 // index.d.ts's InboundConfig marks fields like `remark` as required, but the
 // runtime (InputValidator.validateInboundConfig) is the actual source of
@@ -24,8 +25,14 @@ const inboundConfigShape = {
     sniffing: z.union([z.string(), z.record(z.unknown())]).optional()
         .describe('Sniffing settings object (or JSON string), e.g. { enabled: true, destOverride: ["http","tls"] }'),
     listen: z.string().optional(),
-    enable: z.boolean().optional(),
-    expiryTime: z.number().optional()
+    enable: z.boolean().optional()
+        .describe('Whether the inbound is on. Set true when creating, or it starts disabled. Ignored on update by current panels.'),
+    expiryTime: z.number().optional(),
+    total: z.number().int().min(0).optional().describe('Traffic cap for the whole inbound, in bytes (0 = unlimited)'),
+    trafficReset: z.enum(['never', 'hourly', 'daily', 'weekly', 'monthly']).optional().describe('Traffic reset schedule'),
+    trafficResetDay: z.number().int().min(1).max(31).optional().describe('Day of month for monthly resets'),
+    excludeFromSub: z.boolean().optional().describe('Leave this inbound out of subscription output'),
+    disableFlow: z.boolean().optional().describe('Turn off VLESS flow for this inbound')
 };
 
 export function registerInboundTools(server: McpServer): void {
@@ -86,7 +93,7 @@ export function registerInboundTools(server: McpServer): void {
         'update_inbound',
         {
             title: 'Update inbound',
-            description: 'Update an existing inbound by ID. This replaces the inbound configuration, so fetch it with get_inbound first and merge your changes into the full object rather than sending a partial one.',
+            description: 'Update an existing inbound by ID. Only the fields you pass are changed. settings, streamSettings and sniffing are each replaced whole, so to edit one, send the complete object from get_inbound with your changes.',
             inputSchema: {
                 id: z.number().int().describe('Numeric inbound ID to update'),
                 ...inboundConfigShape
@@ -95,9 +102,13 @@ export function registerInboundTools(server: McpServer): void {
         },
         async ({ id, ...config }) => {
             try {
-                return ok(await getClient().updateInbound(id, asInboundConfig(config)));
+                const result = await updateInbound(getClient(), id, config);
+                if (result.success === false) {
+                    return fail(new Error((result as { msg?: string }).msg || 'Update failed'));
+                }
+                return ok(result);
             } catch (error) {
-                return fail(error, `Fetch the current config with get_inbound(${id}) and resend the full object with your changes merged in.`);
+                return fail(error, `Compare your changes with the current config from get_inbound(${id}).`);
             }
         }
     );

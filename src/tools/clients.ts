@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { getClient } from '../client.js';
 import { ok, fail } from '../format.js';
+import { updateClient } from '../updates.js';
 
 const protocolEnum = z.enum([
     'vless', 'vmess', 'trojan', 'shadowsocks', 'shadowsocks2022',
@@ -123,19 +124,23 @@ export function registerClientTools(server: McpServer): void {
                 inboundId: z.number().int().describe('Numeric ID of the inbound the client belongs to'),
                 totalGB: z.number().min(0).optional().describe('New data limit in GB (0 = unlimited)'),
                 expiryTime: z.number().int().min(0).optional().describe('New expiry as a Unix ms timestamp (0 = never)'),
-                expiryDays: z.number().int().min(0).optional().describe('Alternative to expiryTime: set expiry to N days from now'),
+                expiryDays: z.number().int().min(1).optional().describe('Alternative to expiryTime: set expiry to N days from now. Do not pass both.'),
                 limitIp: z.number().int().min(0).optional().describe('New max simultaneous IPs (0 = unlimited)'),
                 enable: z.boolean().optional().describe('Enable or disable the client')
             },
             annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
         },
-        async ({ clientId, inboundId, ...options }) => {
-            const result = await getClient().updateClientWithCredentials(clientId, inboundId, options);
-            if (result && (result as { success?: boolean }).success === false) {
-                return fail(new Error((result as { message?: string }).message || 'Update failed'),
-                    `Confirm clientId and inboundId ${inboundId} with get_inbound(${inboundId}).`);
+        async ({ clientId, inboundId, ...changes }) => {
+            const hint = `Confirm clientId and inboundId ${inboundId} with get_inbound(${inboundId}).`;
+            try {
+                const result = await updateClient(getClient(), clientId, inboundId, changes);
+                if (result.success === false) {
+                    return fail(new Error((result as { msg?: string }).msg || 'Update failed'), hint);
+                }
+                return ok(result);
+            } catch (error) {
+                return fail(error, hint);
             }
-            return ok(result);
         }
     );
 
