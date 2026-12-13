@@ -75,6 +75,29 @@ The `api` group is off by default:
 | `get_openapi_spec` | read | List the panel's API routes, or describe one |
 | `call_api` | write | Call any route under `/panel/api` |
 
+The `server` group is off by default:
+
+| Tool | Type | Description |
+|---|---|---|
+| `get_server_status` | read | Host and Xray status |
+| `get_server_history` | read | Time series of a host metric |
+| `get_logs` | read | Panel, Xray access and Xray start-up logs |
+| `list_xray_versions` | read | Installable Xray versions |
+| `manage_xray` | write | Restart, stop or install Xray |
+| `generate_credentials` | read | UUIDs, REALITY, ML-DSA, ML-KEM, VLESS encryption and ECH keys |
+| `update_geo_files` | write | Download fresh GeoIP and GeoSite files |
+
+The `xray` group is off by default:
+
+| Tool | Type | Description |
+|---|---|---|
+| `get_xray_config` | read | Running config, template or default |
+| `update_xray_template` | write | Replace the config template |
+| `get_outbounds_traffic` | read | Traffic per outbound |
+| `reset_outbound_traffic` | write | Zero one outbound's counters |
+| `test_outbounds` | write | Probe outbounds for delay and status |
+| `manage_vpn_outbound` | write | WARP, NordVPN and PIA |
+
 `list_inbounds` and `list_clients` leave out credentials and keys. `get_inbound` and `get_client` return them.
 
 ## Configuration
@@ -97,7 +120,7 @@ THREEXUI_API_TOKEN=your-token
 # Optional, default "auto"
 THREEXUI_PANEL_TYPE=auto   # auto | modern | legacy
 
-# Optional, default "inbounds,clients". Groups: inbounds, clients, api, or "all"
+# Optional, default "inbounds,clients". Groups: inbounds, clients, server, xray, api, or "all"
 THREEXUI_TOOLSETS=inbounds,clients
 ```
 

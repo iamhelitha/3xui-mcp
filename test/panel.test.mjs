@@ -34,10 +34,14 @@ const spec = {
 let panel;
 let requests = [];
 let refuse = false;
+let drop = false;
 
 function answer(req) {
     const url = new URL(req.url, 'http://panel');
     if (refuse) return { success: false, msg: 'refused by panel' };
+    if (req.method === 'POST' && url.pathname === '/panel/api/xray/') {
+        return { success: true, obj: JSON.stringify({ xraySetting: { outbounds: [{ tag: 'direct' }] }, outboundTestUrl: 'https://test.example' }) };
+    }
     if (req.method !== 'GET') return { success: true };
     switch (url.pathname) {
         case '/panel/api/inbounds/list': return { success: true, obj: [inbound] };
@@ -46,8 +50,9 @@ function answer(req) {
         case '/panel/api/clients/list': return { success: true, obj: [record] };
         case '/panel/api/clients/list/paged': return { success: true, obj: { items: [record], total: 1, filtered: 1, page: 1, pageSize: 25 } };
         case '/panel/api/clients/get/alice': return { success: true, obj: { client: record, inboundIds: [3] } };
-        case '/panel/api/server/status': return { success: true, obj: { cpu: 1 } };
+        case '/panel/api/server/status': return { success: true, obj: { cpu: 1, xray: { state: 'running' } } };
         case '/panel/api/openapi.json': return spec;
+        case '/panel/api/server/getNewUUID': return { success: true, obj: { uuid: 'new' } };
         default: return { success: false, msg: 'record not found', obj: null };
     }
 }
@@ -57,6 +62,7 @@ before(async () => {
         let body = '';
         req.on('data', (chunk) => (body += chunk)).on('end', () => {
             requests.push({ method: req.method, url: req.url, type: req.headers['content-type'], body });
+            if (drop && req.method === 'POST') return req.socket.destroy();
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify(answer(req)));
         });
@@ -67,6 +73,7 @@ after(() => panel.close());
 beforeEach(() => {
     requests = [];
     refuse = false;
+    drop = false;
 });
 
 async function connect(toolsets) {
@@ -115,9 +122,11 @@ test('inbound and client tools are on by default, the API tools are opt-in', asy
     assert.equal(byDefault.length, 28);
     assert.ok(!byDefault.includes('call_api'));
     assert.deepEqual(await toolNames('api'), ['call_api', 'get_openapi_spec']);
-    assert.equal((await toolNames('all')).length, 30);
+    assert.equal((await toolNames('all')).length, 43);
+    assert.equal((await toolNames('server')).length, 7);
+    assert.equal((await toolNames('xray')).length, 6);
     assert.equal((await toolNames(' Clients ,clients')).length, 18);
-    await assert.rejects(toolNames('nodes'));
+    await assert.rejects(toolNames('nothing'));
 });
 
 test('list results carry no credentials', async () => {
@@ -294,4 +303,62 @@ test('ambiguous or incomplete actions write nothing', async () => {
         const result = await call(name, args);
         assert.ok(result.error && !result.write, `${name}: ${result.text}`);
     }
+});
+
+const form = (request) => Object.fromEntries(new URLSearchParams(request.body));
+
+test('server tools use the right routes', async () => {
+    const actions = [
+        ['manage_xray', { action: 'restart' }, '/server/restartXrayService'],
+        ['manage_xray', { action: 'stop' }, '/server/stopXrayService'],
+        ['manage_xray', { action: 'install', version: 'v1.2.3' }, '/server/installXray/v1.2.3'],
+        ['update_geo_files', {}, '/server/updateGeofile'],
+        ['update_geo_files', { fileName: 'geoip.dat' }, '/server/updateGeofile/geoip.dat'],
+        ['reset_outbound_traffic', { tag: 'direct' }, '/xray/resetOutboundsTraffic']
+    ];
+    for (const [name, args, route] of actions) {
+        const result = await call(name, args);
+        assert.ok(!result.error, `${name}: ${result.text}`);
+        assert.equal(result.write.url, `/panel/api${route}`, name);
+    }
+});
+
+test('logs are fenced and sent as a form', async () => {
+    const result = await call('get_logs', { source: 'panel', count: 5 });
+    assert.equal(result.write.url, '/panel/api/server/logs/5');
+    assert.deepEqual(form(result.write), { level: 'info', syslog: 'false' });
+    assert.match(result.text, /<untrusted-log-data>/);
+});
+
+test('xray template is unpacked, and saving keeps the test URL', async () => {
+    const read = await call('get_xray_config', { kind: 'template' });
+    assert.equal(JSON.parse(read.text).obj.outboundTestUrl, 'https://test.example');
+
+    await call('update_xray_template', { xraySetting: { outbounds: [{ tag: 'direct' }] } });
+    const save = requests.find((request) => request.url === '/panel/api/xray/update');
+    assert.equal(form(save).outboundTestUrl, 'https://test.example');
+    assert.equal(JSON.parse(form(save).xraySetting).outbounds[0].tag, 'direct');
+
+    const partial = await call('update_xray_template', { xraySetting: { log: {} } });
+    assert.ok(partial.error && !partial.write, partial.text);
+});
+
+test('unknown VPN actions and missing fields write nothing', async () => {
+    for (const [name, args] of [
+        ['manage_vpn_outbound', { provider: 'nord', action: 'changeIp' }],
+        ['manage_xray', { action: 'install' }],
+        ['generate_credentials', { kind: 'ech' }]
+    ]) {
+        const result = await call(name, args);
+        assert.ok(result.error && !result.write, `${name}: ${result.text}`);
+    }
+});
+
+test('a restart that drops the connection reports the Xray state', async () => {
+    drop = true;
+    const restart = await call('manage_xray', { action: 'restart' });
+    assert.ok(!restart.error, restart.text);
+    assert.match(JSON.parse(restart.text).msg, /connection dropped.*"running"/);
+    const stop = await call('manage_xray', { action: 'stop' });
+    assert.ok(stop.error, 'xray still running, so the stop did not happen');
 });
