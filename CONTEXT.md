@@ -15,19 +15,12 @@ relationship anymore.
 
 ## Scope decision
 
-The 3x-ui panel API surface is large (nodes, groups, custom geo files,
-backups, Xray config, panel settings, security stats, WARP, ...). This server
-deliberately exposes **only**:
-
-- Read/info tools (list/get inbounds, clients, traffic, online status)
-- Full CRUD for **inbounds**
-- Full CRUD for **clients**
-
-This was an explicit user requirement, not an oversight: a full 60+ method
-API surface as MCP tools would exhaust an agent's context just listing tool
-schemas. If more coverage is needed later, extend `src/tools/` with a new
-file per resource area (mirror the `inbounds.ts`/`clients.ts` pattern) rather
-than dumping everything into the existing two files.
+The first releases deliberately exposed only inbound and client CRUD, to keep
+tool schemas from filling an agent's context. On 2026-12-13 the goal changed to
+covering what the panel itself offers (3x-ui 3.12.0 also ships its own MCP
+server). The context concern is handled by tool groups (`src/toolsets.ts`):
+inbounds and clients load by default, everything else is opt-in. New features
+target v3 panels only.
 
 ## Design choices worth knowing
 
@@ -41,6 +34,13 @@ than dumping everything into the existing two files.
   `updateClientWithCredentials` is not used because it never sends
   `expiryTime` (seen in 3.2.0 and 3.2.1), and the panel's inbound update resets
   any field left out of the request.
+- **List tools return an allowlist of fields** (`src/summaries.ts`) so
+  credentials never ride along, including ones a newer panel adds.
+- **Every tool returns through `respond()`** (`src/format.ts`), which turns a
+  `success: false` answer into a tool error.
+- **`call_api` uses the library's `_request` method.** There is no public way to
+  call an arbitrary route, and going around it would lose cookie auth, CSRF and
+  session renewal. Check this when upgrading `3xui-api-client`.
 - **`list_online_clients` calls `getOnlines()`, not `getOnlineClients()`.**
   The legacy `getOnlineClients()` (`/panel/api/inbounds/onlines`) 404s on
   modern (v3.x) panels — confirmed against both a fresh Docker
@@ -78,19 +78,11 @@ than dumping everything into the existing two files.
   Docker container via `@modelcontextprotocol/inspector --cli`.
 - `list_online_clients` additionally verified against a real production 3x-ui
   panel (returned actual connected-client emails).
-- No automated test suite exists yet for this server (the parent library has
-  Jest unit tests; this repo does not). If you add one, prefer testing the
-  Zod schemas and the `format.ts` helpers in isolation — testing the tools
-  themselves needs either a live panel or a mocked `3xui-api-client`, neither
-  of which is wired up here yet.
+- `npm test` runs `test/panel.test.mjs`: the built server over stdio against a
+  stand-in panel. Cookie auth is not covered there.
 
 ## Known follow-ups (not yet done)
 
-- No CI (lint/build) workflow — copy one from the parent repo's
-  `.github/workflows/` and adapt.
-- No automated tests (see above).
-- Not yet published anywhere — see README "Publishing" section once added,
-  or the decision below.
 - Once `3xui-api-client` ships the `panelType` type fix on npm, remove the
   `panelTypeOption` cast in `client.ts` (see above).
 

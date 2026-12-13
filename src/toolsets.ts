@@ -1,0 +1,37 @@
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { registerInboundTools } from './tools/inbounds.js';
+import { registerClientTools } from './tools/clients.js';
+import { registerApiTools } from './tools/api.js';
+
+const toolsets = {
+    inbounds: registerInboundTools,
+    clients: registerClientTools,
+    api: registerApiTools
+} satisfies Record<string, (server: McpServer) => void>;
+
+type Toolset = keyof typeof toolsets;
+
+const ALL = Object.keys(toolsets) as Toolset[];
+const DEFAULT: Toolset[] = ['inbounds', 'clients'];
+
+/** Reads a THREEXUI_TOOLSETS value: a comma-separated list, or "all". */
+export function parseToolsets(raw: string | undefined): Toolset[] {
+    const names = (raw ?? '').split(',').map((name) => name.trim().toLowerCase()).filter(Boolean);
+    if (names.length === 0) {
+        return DEFAULT;
+    }
+    if (names.includes('all')) {
+        return ALL;
+    }
+    const unknown = names.filter((name) => !(ALL as string[]).includes(name));
+    if (unknown.length > 0) {
+        throw new Error(`Unknown THREEXUI_TOOLSETS value "${unknown.join(', ')}". Use any of: ${ALL.join(', ')}, or all.`);
+    }
+    return [...new Set(names)] as Toolset[];
+}
+
+export function registerToolsets(server: McpServer, names: Toolset[]): void {
+    for (const name of names) {
+        toolsets[name](server);
+    }
+}

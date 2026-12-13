@@ -2,8 +2,9 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { InboundConfig } from '3xui-api-client';
 import { getClient } from '../client.js';
-import { ok, fail } from '../format.js';
+import { respond } from '../format.js';
 import { updateInbound } from '../updates.js';
+import { summarizeInbounds } from '../summaries.js';
 
 // index.d.ts's InboundConfig marks fields like `remark` as required, but the
 // runtime (InputValidator.validateInboundConfig) is the actual source of
@@ -40,17 +41,11 @@ export function registerInboundTools(server: McpServer): void {
         'list_inbounds',
         {
             title: 'List inbounds',
-            description: 'List every inbound configured on the 3x-ui panel, including their clients, protocol, port, and traffic stats.',
+            description: 'List every inbound with protocol, port, transport, traffic and client emails. Credentials and keys are left out; use get_inbound for the full configuration.',
             inputSchema: {},
             annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true }
         },
-        async () => {
-            try {
-                return ok(await getClient().getInbounds());
-            } catch (error) {
-                return fail(error);
-            }
-        }
+        async () => respond(() => getClient().getInbounds(), undefined, summarizeInbounds)
     );
 
     server.registerTool(
@@ -63,13 +58,10 @@ export function registerInboundTools(server: McpServer): void {
             },
             annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true }
         },
-        async ({ id }) => {
-            try {
-                return ok(await getClient().getInbound(id));
-            } catch (error) {
-                return fail(error, `Confirm the inbound ID with list_inbounds; ${id} may not exist.`);
-            }
-        }
+        async ({ id }) => respond(
+            () => getClient().getInbound(id),
+            `Confirm the inbound ID with list_inbounds; ${id} may not exist.`
+        )
     );
 
     server.registerTool(
@@ -80,13 +72,10 @@ export function registerInboundTools(server: McpServer): void {
             inputSchema: inboundConfigShape,
             annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
         },
-        async (config) => {
-            try {
-                return ok(await getClient().addInbound(asInboundConfig(config)));
-            } catch (error) {
-                return fail(error, 'Check that port is free and settings/streamSettings match the protocol.');
-            }
-        }
+        async (config) => respond(
+            () => getClient().addInbound(asInboundConfig(config)),
+            'Check that port is free and settings/streamSettings match the protocol.'
+        )
     );
 
     server.registerTool(
@@ -100,17 +89,10 @@ export function registerInboundTools(server: McpServer): void {
             },
             annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
         },
-        async ({ id, ...config }) => {
-            try {
-                const result = await updateInbound(getClient(), id, config);
-                if (result.success === false) {
-                    return fail(new Error((result as { msg?: string }).msg || 'Update failed'));
-                }
-                return ok(result);
-            } catch (error) {
-                return fail(error, `Compare your changes with the current config from get_inbound(${id}).`);
-            }
-        }
+        async ({ id, ...config }) => respond(
+            () => updateInbound(getClient(), id, config),
+            `Compare your changes with the current config from get_inbound(${id}).`
+        )
     );
 
     server.registerTool(
@@ -123,12 +105,9 @@ export function registerInboundTools(server: McpServer): void {
             },
             annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
         },
-        async ({ id }) => {
-            try {
-                return ok(await getClient().deleteInbound(id));
-            } catch (error) {
-                return fail(error, `Confirm the inbound ID with list_inbounds; ${id} may not exist.`);
-            }
-        }
+        async ({ id }) => respond(
+            () => getClient().deleteInbound(id),
+            `Confirm the inbound ID with list_inbounds; ${id} may not exist.`
+        )
     );
 }

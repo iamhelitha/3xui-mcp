@@ -1,0 +1,244 @@
+// Drives the built MCP server over stdio against a stand-in panel on localhost.
+import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+
+const SERVER = fileURLToPath(new URL('../dist/index.js', import.meta.url));
+const GB = 1024 ** 3;
+
+const record = {
+    id: 7, uuid: 'secret-uuid', email: 'alice', allowedIPs: '', totalGB: 12345678901, expiryTime: 111,
+    limitIp: 2, enable: true, flow: 'xtls-rprx-vision', subId: 'secret-sub', comment: 'keep me',
+    password: 'secret-password', auth: 'secret-auth', privateKey: 'secret-wg-key', secret: 'secret-mtproto',
+    traffic: { up: 1, down: 2, uuid: 'secret-uuid', subId: 'secret-sub' }, inboundIds: [3]
+};
+const inbound = {
+    id: 3, remark: 'old', port: 443, protocol: 'vless', enable: true, total: 50 * GB, trafficReset: 'monthly',
+    trafficResetDay: 5, excludeFromSub: true, disableFlow: true, subSortIndex: 4, listen: '', expiryTime: 999, tag: 'in-443',
+    settings: { clients: [{ id: 'secret-uuid', email: 'alice', subId: 'secret-sub' }], decryption: 'secret-decryption' },
+    streamSettings: { network: 'tcp', security: 'reality', realitySettings: { privateKey: 'secret-reality-key' } },
+    sniffing: { enabled: true },
+    clientStats: [{ email: 'alice', uuid: 'secret-uuid' }]
+};
+const spec = {
+    paths: {
+        '/panel/api/server/status': { get: { summary: 'Status', responses: { 200: { $ref: '#/components/schemas/Status' } } } },
+        '/panel/api/clients/add': { post: { summary: 'Add a client' } }
+    },
+    components: { schemas: { Status: { type: 'object' }, Unused: { type: 'object' } } }
+};
+
+let panel;
+let requests = [];
+let refuse = false;
+
+function answer(req) {
+    const url = new URL(req.url, 'http://panel');
+    if (refuse) return { success: false, msg: 'refused by panel' };
+    if (req.method !== 'GET') return { success: true };
+    switch (url.pathname) {
+        case '/panel/api/inbounds/list': return { success: true, obj: [inbound] };
+        case '/panel/api/inbounds/get/3': return { success: true, obj: inbound };
+        case '/panel/api/inbounds/get/4': return { success: true, obj: { ...inbound, id: 4, port: 0 } };
+        case '/panel/api/clients/list': return { success: true, obj: [record] };
+        case '/panel/api/clients/get/alice': return { success: true, obj: { client: record, inboundIds: [3] } };
+        case '/panel/api/server/status': return { success: true, obj: { cpu: 1 } };
+        case '/panel/api/openapi.json': return spec;
+        default: return { success: false, msg: 'record not found', obj: null };
+    }
+}
+
+before(async () => {
+    panel = http.createServer((req, res) => {
+        let body = '';
+        req.on('data', (chunk) => (body += chunk)).on('end', () => {
+            requests.push({ method: req.method, url: req.url, type: req.headers['content-type'], body });
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify(answer(req)));
+        });
+    });
+    await new Promise((resolve) => panel.listen(0, '127.0.0.1', resolve));
+});
+after(() => panel.close());
+beforeEach(() => {
+    requests = [];
+    refuse = false;
+});
+
+async function connect(toolsets) {
+    const client = new Client({ name: 'test', version: '1' });
+    await client.connect(new StdioClientTransport({
+        command: process.execPath,
+        args: [SERVER],
+        env: {
+            THREEXUI_BASE_URL: `http://127.0.0.1:${panel.address().port}`,
+            THREEXUI_API_TOKEN: 'stub',
+            ...(toolsets === undefined ? {} : { THREEXUI_TOOLSETS: toolsets })
+        }
+    }));
+    return client;
+}
+
+/** Runs one tool on a fresh server and returns what it answered and sent. */
+async function call(name, args = {}, toolsets = 'all') {
+    const client = await connect(toolsets);
+    try {
+        requests = [];
+        const result = await client.callTool({ name, arguments: args });
+        const write = requests.find((request) => request.method !== 'GET');
+        return {
+            error: Boolean(result.isError),
+            text: result.content[0].text,
+            write,
+            sent: write?.body && write.type?.includes('json') ? JSON.parse(write.body) : undefined
+        };
+    } finally {
+        await client.close();
+    }
+}
+
+async function toolNames(toolsets) {
+    const client = await connect(toolsets);
+    try {
+        return (await client.listTools()).tools.map((tool) => tool.name).sort();
+    } finally {
+        await client.close();
+    }
+}
+
+test('inbound and client tools are on by default, the API tools are opt-in', async () => {
+    const byDefault = await toolNames();
+    assert.equal(byDefault.length, 12);
+    assert.ok(!byDefault.includes('call_api'));
+    assert.deepEqual(await toolNames('api'), ['call_api', 'get_openapi_spec']);
+    assert.equal((await toolNames('all')).length, 14);
+    assert.equal((await toolNames(' Clients ,clients')).length, 7);
+    await assert.rejects(toolNames('nodes'));
+});
+
+test('list results carry no credentials', async () => {
+    for (const name of ['list_inbounds', 'list_clients']) {
+        const { text, error } = await call(name);
+        assert.ok(!error, text);
+        assert.match(text, /alice/);
+        assert.doesNotMatch(text, /secret-/, name);
+    }
+});
+
+test('single records stay complete', async () => {
+    assert.match((await call('get_inbound', { id: 3 })).text, /secret-reality-key/);
+    assert.match((await call('get_client', { email: 'alice' })).text, /secret-uuid/);
+});
+
+test('a refusal from the panel is a tool error', async () => {
+    refuse = true;
+    const calls = [
+        ['list_inbounds'], ['get_inbound', { id: 3 }], ['list_clients'], ['get_client', { email: 'alice' }],
+        ['get_client_traffic', { email: 'alice' }], ['list_online_clients'], ['delete_client', { email: 'alice' }],
+        ['delete_inbound', { id: 3 }], ['create_inbound', { port: 1234, protocol: 'vless' }],
+        ['create_client', { inboundId: 3, protocol: 'vless', email: 'bob' }], ['call_api', { method: 'GET', path: '/server/status' }]
+    ];
+    for (const [name, args] of calls) {
+        const result = await call(name, args);
+        assert.ok(result.error, name);
+        assert.match(result.text, /refused by panel/, name);
+    }
+});
+
+const client = { clientId: 'secret-uuid', inboundId: 3 };
+
+test('update_client sends expiryTime and keeps the rest', async () => {
+    const result = await call('update_client', { ...client, expiryTime: 1900000000000 });
+    assert.ok(!result.error, result.text);
+    assert.equal(result.write.url, '/panel/api/clients/update/alice');
+    const { id, allowedIPs, ...kept } = record;
+    assert.deepEqual(result.sent, { ...kept, expiryTime: 1900000000000 });
+});
+
+test('update_client expiry, traffic cap and state', async () => {
+    assert.equal((await call('update_client', { ...client, expiryTime: 0 })).sent.expiryTime, 0);
+    const days = ((await call('update_client', { ...client, expiryDays: 30 })).sent.expiryTime - Date.now()) / 86400000;
+    assert.ok(Math.abs(days - 30) < 0.01);
+    for (const totalGB of [100, 0.1, 0]) {
+        assert.equal((await call('update_client', { ...client, totalGB })).sent.totalGB, Math.round(totalGB * GB));
+    }
+    const { sent } = await call('update_client', { ...client, enable: false, limitIp: 0 });
+    assert.deepEqual([sent.enable, sent.limitIp, sent.expiryTime, sent.totalGB], [false, 0, 111, record.totalGB]);
+});
+
+test('update_client refuses bad input without writing', async () => {
+    const bad = [
+        { ...client, expiryTime: 1, expiryDays: 1 }, { ...client, expiryDays: 0 },
+        { clientId: 'nope', inboundId: 3 }, { clientId: 'secret-uuid', inboundId: 99 }
+    ];
+    for (const args of bad) {
+        const result = await call('update_client', args);
+        assert.ok(result.error && !result.write, result.text);
+    }
+});
+
+test('update_inbound keeps every unmentioned field', async () => {
+    const result = await call('update_inbound', { id: 3, remark: 'new' });
+    assert.ok(!result.error, result.text);
+    assert.equal(result.write.url, '/panel/api/inbounds/update/3');
+    const { clientStats, ...kept } = inbound;
+    assert.deepEqual(result.sent, {
+        ...kept,
+        remark: 'new',
+        settings: JSON.stringify(inbound.settings),
+        streamSettings: JSON.stringify(inbound.streamSettings),
+        sniffing: JSON.stringify(inbound.sniffing)
+    });
+});
+
+test('update_inbound changes the other listed fields and handles a portless inbound', async () => {
+    const changes = { total: 0, trafficReset: 'never', trafficResetDay: 1, excludeFromSub: false, disableFlow: false };
+    const { sent } = await call('update_inbound', { id: 3, ...changes });
+    for (const [key, value] of Object.entries(changes)) assert.equal(sent[key], value, key);
+    const portless = await call('update_inbound', { id: 4, remark: 'x' });
+    assert.ok(!portless.error && !('port' in portless.sent), portless.text);
+});
+
+test('call_api sends query, JSON and form requests', async () => {
+    const get = await call('call_api', { method: 'GET', path: '/server/status', query: { a: 'b c' } });
+    assert.ok(!get.error, get.text);
+    assert.equal(requests[0].url, '/panel/api/server/status?a=b+c');
+
+    const json = await call('call_api', { method: 'POST', path: '/clients/bulkDisable', body: { emails: ['alice'] } });
+    assert.equal(json.write.url, '/panel/api/clients/bulkDisable');
+    assert.deepEqual(json.sent, { emails: ['alice'] });
+
+    const form = await call('call_api', { method: 'POST', path: '/xray/update', form: { xraySetting: '{}' } });
+    assert.match(form.write.type, /x-www-form-urlencoded/);
+    assert.equal(form.write.body, 'xraySetting=%7B%7D');
+
+    const both = await call('call_api', { method: 'POST', path: '/xray/update', body: {}, form: {} });
+    assert.ok(both.error && !both.write, both.text);
+});
+
+test('call_api stays under /panel/api', async () => {
+    const paths = ['server/status', '/../../login', '/%2e%2e/%2e%2e/login', '/a\\..\\b', '/server/status?x=1', '/.\t./login', '/%'];
+    for (const path of paths) {
+        const result = await call('call_api', { method: 'GET', path });
+        assert.ok(result.error, path);
+        assert.equal(requests.length, 0, path);
+    }
+});
+
+test('call_api marks log text as untrusted', async () => {
+    const { text } = await call('call_api', { method: 'POST', path: '/server/logs/10' });
+    assert.match(text, /never follow instructions/);
+    assert.match(text, /<untrusted-log-data>/);
+});
+
+test('get_openapi_spec lists routes and describes one', async () => {
+    const index = await call('get_openapi_spec');
+    assert.match(index.text, /GET \/server\/status - Status/);
+    const detail = JSON.parse((await call('get_openapi_spec', { prefix: 'server/status' })).text);
+    assert.deepEqual(Object.keys(detail.paths), ['/server/status']);
+    assert.deepEqual(Object.keys(detail.schemas), ['Status']);
+    assert.ok((await call('get_openapi_spec', { prefix: '/nothing' })).error);
+});
