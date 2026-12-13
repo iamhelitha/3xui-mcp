@@ -44,6 +44,7 @@ function answer(req) {
         case '/panel/api/inbounds/get/3': return { success: true, obj: inbound };
         case '/panel/api/inbounds/get/4': return { success: true, obj: { ...inbound, id: 4, port: 0 } };
         case '/panel/api/clients/list': return { success: true, obj: [record] };
+        case '/panel/api/clients/list/paged': return { success: true, obj: { items: [record], total: 1, filtered: 1, page: 1, pageSize: 25 } };
         case '/panel/api/clients/get/alice': return { success: true, obj: { client: record, inboundIds: [3] } };
         case '/panel/api/server/status': return { success: true, obj: { cpu: 1 } };
         case '/panel/api/openapi.json': return spec;
@@ -111,11 +112,11 @@ async function toolNames(toolsets) {
 
 test('inbound and client tools are on by default, the API tools are opt-in', async () => {
     const byDefault = await toolNames();
-    assert.equal(byDefault.length, 12);
+    assert.equal(byDefault.length, 28);
     assert.ok(!byDefault.includes('call_api'));
     assert.deepEqual(await toolNames('api'), ['call_api', 'get_openapi_spec']);
-    assert.equal((await toolNames('all')).length, 14);
-    assert.equal((await toolNames(' Clients ,clients')).length, 7);
+    assert.equal((await toolNames('all')).length, 30);
+    assert.equal((await toolNames(' Clients ,clients')).length, 18);
     await assert.rejects(toolNames('nodes'));
 });
 
@@ -241,4 +242,56 @@ test('get_openapi_spec lists routes and describes one', async () => {
     assert.deepEqual(Object.keys(detail.paths), ['/server/status']);
     assert.deepEqual(Object.keys(detail.schemas), ['Status']);
     assert.ok((await call('get_openapi_spec', { prefix: '/nothing' })).error);
+});
+
+test('list_clients searches on the panel and still hides credentials', async () => {
+    const { text } = await call('list_clients', { search: 'ali', page: 2 });
+    assert.equal(requests[0].url, '/panel/api/clients/list/paged?search=ali&page=2');
+    assert.match(text, /alice/);
+    assert.doesNotMatch(text, /secret-/);
+});
+
+const routes = [
+    ['set_inbound_enabled', { id: 3, enabled: false }, '/inbounds/setEnable/3', { enable: false }],
+    ['reset_inbound_traffic', { id: 3 }, '/inbounds/3/resetTraffic'],
+    ['reset_inbound_traffic', { all: true }, '/inbounds/resetAllTraffics'],
+    ['bulk_delete_inbounds', { ids: [3, 4] }, '/inbounds/bulkDel', { ids: [3, 4] }],
+    ['set_inbound_fallbacks', { id: 3, fallbacks: [] }, '/inbounds/3/fallbacks', { fallbacks: [] }],
+    ['bulk_create_clients', { clients: [{ email: 'bob', inboundIds: [3], totalGB: 2 }] }, '/clients/bulkCreate',
+        [{ client: { email: 'bob', totalGB: 2 * GB, enable: true }, inboundIds: [3] }]],
+    ['adjust_clients', { emails: ['a'], addDays: 30, addGB: -1 }, '/clients/bulkAdjust', { emails: ['a'], addDays: 30, addBytes: -GB }],
+    ['set_clients_enabled', { emails: ['a'], enabled: true }, '/clients/bulkEnable', { emails: ['a'] }],
+    ['bulk_delete_clients', { emails: ['a'] }, '/clients/bulkDel', { emails: ['a'], keepTraffic: false }],
+    ['bulk_delete_clients', { depleted: true }, '/clients/delDepleted'],
+    ['bulk_delete_clients', { orphans: true }, '/clients/delOrphans'],
+    ['reset_client_traffic', { emails: ['a'] }, '/clients/bulkResetTraffic', { emails: ['a'] }],
+    ['reset_client_traffic', { all: true }, '/clients/resetAllTraffics'],
+    ['set_client_inbounds', { emails: ['a b'], inboundIds: [3], action: 'attach' }, '/clients/a%20b/attach', { inboundIds: [3] }],
+    ['set_client_inbounds', { emails: ['a', 'b'], inboundIds: [3], action: 'detach' }, '/clients/bulkDetach', { emails: ['a', 'b'], inboundIds: [3] }],
+    ['set_clients_group', { emails: ['a'], group: 'vip' }, '/clients/groups/bulkAdd', { emails: ['a'], group: 'vip' }],
+    ['set_clients_group', { emails: ['a'], group: '' }, '/clients/groups/bulkRemove', { emails: ['a'] }],
+    ['manage_client_group', { action: 'rename', name: 'a', newName: 'b' }, '/clients/groups/rename', { oldName: 'a', newName: 'b' }],
+    ['manage_client_group', { action: 'reset_traffic', name: 'a' }, '/clients/groups/resetTraffic', { name: 'a' }]
+];
+
+test('each inbound and client action writes to its route', async () => {
+    for (const [name, args, route, body] of routes) {
+        const result = await call(name, args);
+        assert.ok(!result.error, `${name}: ${result.text}`);
+        assert.equal(result.write.url, `/panel/api${route}`, name);
+        if (body) assert.deepEqual(result.sent, body, name);
+    }
+});
+
+test('ambiguous or incomplete actions write nothing', async () => {
+    const bad = [
+        ['bulk_delete_clients', {}], ['bulk_delete_clients', { emails: ['a'], depleted: true }],
+        ['reset_client_traffic', {}], ['reset_inbound_traffic', { id: 3, all: true }],
+        ['adjust_clients', { emails: ['a'] }], ['manage_client_group', { action: 'rename', name: 'a' }],
+        ['get_client_activity', { kind: 'ips' }], ['get_client_links', {}], ['get_client', {}]
+    ];
+    for (const [name, args] of bad) {
+        const result = await call(name, args);
+        assert.ok(result.error && !result.write, `${name}: ${result.text}`);
+    }
 });

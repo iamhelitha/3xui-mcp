@@ -27,7 +27,7 @@ const inboundConfigShape = {
         .describe('Sniffing settings object (or JSON string), e.g. { enabled: true, destOverride: ["http","tls"] }'),
     listen: z.string().optional(),
     enable: z.boolean().optional()
-        .describe('Whether the inbound is on. Set true when creating, or it starts disabled. Ignored on update by current panels.'),
+        .describe('Whether the inbound is on. Set true when creating, or it starts disabled. Ignored on update; use set_inbound_enabled.'),
     expiryTime: z.number().optional(),
     total: z.number().int().min(0).optional().describe('Traffic cap for the whole inbound, in bytes (0 = unlimited)'),
     trafficReset: z.enum(['never', 'hourly', 'daily', 'weekly', 'monthly']).optional().describe('Traffic reset schedule'),

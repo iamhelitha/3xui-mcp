@@ -3,7 +3,9 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { getClient } from '../client.js';
 import { respond } from '../format.js';
 import { updateClient } from '../updates.js';
-import { summarizeClients } from '../summaries.js';
+import { summarizeClients, summarizeClientPage } from '../summaries.js';
+import { panel, segment } from '../panel.js';
+import { exactlyOne } from '../register.js';
 
 const protocolEnum = z.enum([
     'vless', 'vmess', 'trojan', 'shadowsocks', 'shadowsocks2022',
@@ -14,27 +16,51 @@ export function registerClientTools(server: McpServer): void {
     server.registerTool(
         'list_clients',
         {
-            title: 'List all clients',
-            description: 'List every client on the panel with email, inbound IDs, enabled state, limits and traffic. Credentials are left out; use get_client for them.',
-            inputSchema: {},
+            title: 'List clients',
+            description: 'List clients with email, inbound IDs, enabled state, limits and traffic, without credentials. With no arguments returns every client; pass any argument to search, filter or page on the panel.',
+            inputSchema: {
+                search: z.string().optional().describe('Part of an email, subscription ID or comment'),
+                filter: z.string().optional().describe('Comma-separated statuses: active, deactive, depleted, expiring, online'),
+                protocol: z.string().optional().describe('Comma-separated inbound protocols, e.g. vless,trojan'),
+                inbound: z.string().optional().describe('Comma-separated inbound IDs'),
+                group: z.string().optional(),
+                sort: z.string().optional().describe('enable, email, traffic, remaining, expiryTime, createdAt, updatedAt or lastOnline'),
+                order: z.enum(['asc', 'desc']).optional(),
+                page: z.number().int().min(1).optional(),
+                pageSize: z.number().int().min(1).optional().describe('Default 25')
+            },
             annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true }
         },
-        async () => respond(() => getClient().getClients(), undefined, summarizeClients)
+        async (query) => {
+            const search = new URLSearchParams(
+                Object.entries(query).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)])
+            ).toString();
+            return search
+                ? respond(() => panel.get(`/clients/list/paged?${search}`), undefined, summarizeClientPage)
+                : respond(() => getClient().getClients(), undefined, summarizeClients);
+        }
     );
 
     server.registerTool(
         'get_client',
         {
-            title: 'Get client by email',
-            description: 'Get full details (settings, inbound, traffic limits) for a single client by its exact email. Use list_clients first if you do not know the exact email.',
+            title: 'Get a client',
+            description: 'Get the full record of a client, including credentials, by exact email; or of every client with a subscription ID or Telegram user ID. Pass exactly one.',
             inputSchema: {
-                email: z.string().describe('Exact client email/identifier')
+                email: z.string().optional().describe('Exact client email'),
+                subId: z.string().optional().describe('Subscription ID'),
+                tgId: z.number().int().optional().describe('Telegram user ID')
             },
             annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true }
         },
-        async ({ email }) => respond(
-            () => getClient().getClient(email),
-            `Confirm the exact email with list_clients; "${email}" may not exist.`
+        async ({ email, subId, tgId }) => respond(
+            async () => {
+                const by = exactlyOne({ email, subId, tgId });
+                if (by === 'subId') return panel.get(`/clients/get/subId/${segment(subId!)}`);
+                if (by === 'tgId') return panel.get(`/clients/get/tgId/${segment(tgId!)}`);
+                return getClient().getClient(email!);
+            },
+            'Find the exact email with list_clients.'
         )
     );
 
