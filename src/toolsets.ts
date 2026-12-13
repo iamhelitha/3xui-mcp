@@ -9,6 +9,9 @@ import { registerXrayTools } from './tools/xray.js';
 import { registerNodeTools } from './tools/nodes.js';
 import { registerHostTools } from './tools/hosts.js';
 import { registerPanelTools } from './tools/panel-admin.js';
+import { registerRoutingTools } from './tools/routing.js';
+import { registerDeviceTools } from './tools/devices.js';
+import { registerTransferTools } from './tools/transfer.js';
 
 const toolsets = {
     inbounds: [registerInboundTools, registerInboundOpsTools],
@@ -18,6 +21,9 @@ const toolsets = {
     nodes: [registerNodeTools],
     hosts: [registerHostTools],
     panel: [registerPanelTools],
+    routing: [registerRoutingTools],
+    devices: [registerDeviceTools],
+    transfer: [registerTransferTools],
     api: [registerApiTools]
 } satisfies Record<string, Array<(server: McpServer) => void>>;
 

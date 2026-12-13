@@ -2,6 +2,9 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -55,6 +58,10 @@ function answer(req) {
         case '/panel/api/clients/get/alice': return { success: true, obj: { client: record, inboundIds: [3] } };
         case '/panel/api/server/status': return { success: true, obj: { cpu: 1, xray: { state: 'running' } } };
         case '/panel/api/openapi.json': return spec;
+        case '/panel/api/clients/export': return { success: true, obj: [{ client: record, inboundIds: [3] }] };
+        case '/panel/api/xray/outbound-subs': return { success: true, obj: [{ id: 4, url: 'https://s.example', remark: 'old', enabled: false, prepend: true, updateInterval: 60, lastFetchedOutbounds: 'big' }] };
+        case '/panel/api/sub-balancers': return { success: true, obj: [{ id: 6, remark: 'b', strategy: 'random', inboundIds: [1, 2], enabled: false, sortOrder: 2 }] };
+        case '/panel/api/server/getDb': return 'SQLite format 3 stub';
         case '/panel/api/nodes/get/2': return { success: true, obj: { id: 2, name: 'n1', address: 'a.example', port: 2053 } };
         case '/panel/api/hosts/get/g1': return { success: true, obj: { groupId: 'g1', remark: 'old', inboundIds: [3], hosts: ['h.example'] } };
         case '/panel/api/setting/apiTokens': return { success: true, obj: [{ id: 5, name: 't', scope: 'admin' }] };
@@ -70,7 +77,8 @@ before(async () => {
             requests.push({ method: req.method, url: req.url, type: req.headers['content-type'], body });
             if (drop && req.method === 'POST') return req.socket.destroy();
             res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify(answer(req)));
+            const reply = answer(req);
+            res.end(typeof reply === 'string' ? reply : JSON.stringify(reply));
         });
     });
     await new Promise((resolve) => panel.listen(0, '127.0.0.1', resolve));
@@ -128,7 +136,10 @@ test('inbound and client tools are on by default, the API tools are opt-in', asy
     assert.equal(byDefault.length, 28);
     assert.ok(!byDefault.includes('call_api'));
     assert.deepEqual(await toolNames('api'), ['call_api', 'get_openapi_spec']);
-    assert.equal((await toolNames('all')).length, 61);
+    assert.equal((await toolNames('all')).length, 87);
+    assert.equal((await toolNames('routing')).length, 17);
+    assert.equal((await toolNames('devices')).length, 3);
+    assert.equal((await toolNames('transfer')).length, 6);
     assert.equal((await toolNames('nodes')).length, 7);
     assert.equal((await toolNames('hosts')).length, 5);
     assert.equal((await toolNames('panel')).length, 6);
@@ -423,5 +434,63 @@ test('unknown settings and missing ids write nothing', async () => {
     for (const [name, args] of [['manage_api_tokens', { action: 'delete' }], ['manage_api_tokens', { action: 'delete', id: 9 }], ['probe_node', {}]]) {
         const result = await call(name, args);
         assert.ok(result.error && !result.write, `${name}: ${result.text}`);
+    }
+});
+
+test('subscription and balancer updates keep unmentioned fields', async () => {
+    await call('save_outbound_subscription', { id: 4, remark: 'new' });
+    assert.deepEqual(form(lastWrite()), {
+        remark: 'new', url: 'https://s.example', updateInterval: '60', enabled: 'false', prepend: 'true'
+    });
+    await call('save_sub_balancer', { id: 6, strategy: 'leastPing' });
+    const sent = new URLSearchParams(lastWrite().body);
+    assert.deepEqual(sent.getAll('inboundIds'), ['1', '2']);
+    assert.deepEqual([sent.get('remark'), sent.get('strategy'), sent.get('enabled'), sent.get('sortOrder')], ['b', 'leastPing', 'false', '2']);
+    assert.doesNotMatch((await call('list_outbound_subscriptions')).text, /lastFetchedOutbounds/);
+});
+
+test('exports and backups go to a new file, not into the reply', async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), '3xui-test-'));
+    try {
+        const file = path.join(folder, 'clients.json');
+        const exported = await call('export_clients', { filePath: file });
+        assert.ok(!exported.error, exported.text);
+        assert.doesNotMatch(exported.text, /secret-/);
+        assert.match(fs.readFileSync(file, 'utf8'), /secret-uuid/);
+        assert.ok((await call('export_clients', { filePath: file })).error, 'must not overwrite');
+
+        await call('import_clients', { filePath: file });
+        assert.equal(lastWrite().url, '/panel/api/clients/import');
+        assert.equal(JSON.parse(JSON.parse(lastWrite().body).data)[0].client.email, 'alice');
+
+        const backup = path.join(folder, 'x-ui.db');
+        assert.ok(!(await call('download_database_backup', { filePath: backup })).error);
+        assert.equal(fs.readFileSync(backup, 'utf8'), 'SQLite format 3 stub');
+        assert.ok((await call('export_clients', { filePath: 'relative.json' })).error);
+    } finally {
+        fs.rmSync(folder, { recursive: true, force: true });
+    }
+});
+
+test('routing, device and update tools use the right routes', async () => {
+    const actions = [
+        ['test_route', { domain: 'a.example' }, 'POST', '/xray/routeTest'],
+        ['set_balancer_override', { tag: 'b', target: '' }, 'POST', '/xray/balancerOverride'],
+        ['manage_outbound_subscription', { id: 4, action: 'delete' }, 'POST', '/xray/outbound-subs/4/del'],
+        ['delete_sub_balancer', { id: 6 }, 'POST', '/sub-balancers/6/del'],
+        ['set_reality_watch', { inboundId: 3, auto: true, spares: [] }, 'POST', '/realityWatch/save/3'],
+        ['check_reality_targets', { scan: 'a.example' }, 'POST', '/server/scanRealityTargets'],
+        ['manage_client_devices', { email: 'a', action: 'clear_devices' }, 'DELETE', '/clients/hwids/a'],
+        ['manage_client_devices', { email: 'a', action: 'block_device', deviceId: 1 }, 'POST', '/clients/hwids/a/1/block'],
+        ['manage_wireguard_devices', { email: 'a', action: 'set_limit', limit: 2 }, 'PUT', '/clients/wireguardDevices/limit?email=a'],
+        ['manage_wireguard_devices', { email: 'a', action: 'update', deviceId: 'd', name: 'n' }, 'PATCH', '/clients/wireguardDevices/d?email=a'],
+        ['set_client_external_links', { email: 'a', externalLinks: [] }, 'POST', '/clients/a/externalLinks'],
+        ['import_inbound', { inbound: { port: 1 } }, 'POST', '/inbounds/import'],
+        ['update_panel', { action: 'install' }, 'POST', '/server/updatePanel']
+    ];
+    for (const [name, args, method, route] of actions) {
+        const result = await call(name, args);
+        assert.ok(!result.error, `${name}: ${result.text}`);
+        assert.deepEqual([lastWrite().method, lastWrite().url], [method, `/panel/api${route}`], name);
     }
 });

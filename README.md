@@ -114,6 +114,26 @@ The `nodes`, `hosts` and `panel` groups are off by default:
 | `test_notifier`, `backup_to_telegram` | write | Send a test message or a database backup |
 | `manage_api_tokens` | write | List, enable, disable or delete API tokens |
 
+The `routing`, `devices` and `transfer` groups are off by default:
+
+| Tool | Type | Description |
+|---|---|---|
+| `search_geodata`, `validate_geodata`, `test_route` | read | Geo databases, and where a connection would be routed |
+| `get_balancer_status`, `set_balancer_override` | write | Routing balancers in the running core |
+| `list_outbound_subscriptions`, `save_outbound_subscription`, `manage_outbound_subscription`, `preview_outbound_subscription` | write | Outbounds loaded from subscription URLs |
+| `list_sub_balancers`, `save_sub_balancer`, `delete_sub_balancer` | write | Balancers in client subscriptions |
+| `get_reality_watch`, `set_reality_watch`, `switch_reality_target`, `check_reality_targets` | write | REALITY target checks and fallbacks |
+| `get_certificate_hash` | read | Certificate SHA-256 for pinning |
+| `manage_client_devices`, `manage_wireguard_devices`, `set_client_external_links` | write | A client's IPs, devices and external links |
+| `export_clients`, `import_clients`, `import_inbound` | write | Move clients and inbounds |
+| `download_database_backup` | write | Save the panel database to a file |
+| `get_all_inbound_links` | read | Every share link (contains credentials) |
+| `update_panel` | write | Check for or install a 3x-ui update |
+
+`export_clients` and `download_database_backup` write to a new file on the
+computer running the server, so credentials do not go through the conversation.
+They never overwrite a file.
+
 `list_inbounds` and `list_clients` leave out credentials and keys. `get_inbound` and `get_client` return them.
 
 ## Configuration
@@ -136,7 +156,7 @@ THREEXUI_API_TOKEN=your-token
 # Optional, default "auto"
 THREEXUI_PANEL_TYPE=auto   # auto | modern | legacy
 
-# Optional, default "inbounds,clients". Groups: inbounds, clients, server, xray, nodes, hosts, panel, api, or "all"
+# Optional, default "inbounds,clients". Groups: inbounds, clients, server, xray, nodes, hosts, panel, routing, devices, transfer, api, or "all"
 THREEXUI_TOOLSETS=inbounds,clients
 ```
 
